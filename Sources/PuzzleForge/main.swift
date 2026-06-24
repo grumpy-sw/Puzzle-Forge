@@ -41,6 +41,10 @@ if arguments.count > 1, arguments[1] == "catalog" {
     // 진단용: shikaku 생성기가 티어별로 실제로 어떤 측정 티어를 내놓는지 분포를 본다.
     let count = arguments.count > 2 ? (Int(arguments[2]) ?? 30) : 30
     runRateShikaku(count: count)
+} else if arguments.count > 1, arguments[1] == "sweep-shikaku" {
+    // 진단용: 티어별 생성 수율(측정==요청)·재시도 추정·생성/측정 소요시간을 본다.
+    let count = arguments.count > 2 ? (Int(arguments[2]) ?? 60) : 60
+    runSweepShikaku(count: count)
 } else if arguments.count > 1, arguments[1] == "verify-shikaku-catalog" {
     // 진단용: stages-shikaku.json 의 스탬프 vs 측정 티어 일치 + 유일해 + 1×1 부재 검사.
     let path = arguments.count > 2 ? arguments[2] : "Resources/Content/stages-shikaku.json"
@@ -390,6 +394,56 @@ func runRateShikaku(count: Int) {
             .joined(separator: " ")
         let extra = "none=\(tally["none"] ?? 0)"
         print("  requested \(tier.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0)) → \(summary) \(extra)  | non-unique \(nonUnique), 1×1 \(unitClue)")
+    }
+    print("\nDone.")
+}
+
+/// 티어별로 카탈로그 빌더의 1회 생성을 N번 흉내내, "측정==요청" 수율과 단일 generate() 호출의 시간을 잰다.
+/// generate()는 내부적으로 유일해를 찾을 때까지 최대 maxAttempts번 시도하므로 티어 별로 비용을 측정할 수 있다.
+/// 추가로 채택 1장당 기대 카탈로그 재시도(1/수율)도 추정한다.
+func runSweepShikaku(count: Int) {
+    let rater = ShikakuDifficultyRater()
+    let solver = ShikakuSolver()
+    let generate = StandardContent.generate(for: .shikaku)
+    let clock = ContinuousClock()
+    print("PuzzleForge — sweep-shikaku, \(count) per requested tier\n")
+    print("  tier        size  accept  nonUniq  mismatch  yield   est.tries  gen ms (avg/max)  rate ms (avg)")
+    for tier in StageTier.allCases {
+        var accept = 0, nonUnique = 0, mismatch = 0
+        var genTotal = Duration.zero, genMax = Duration.zero, rateTotal = Duration.zero
+        var size = 0
+        for i in 0..<count {
+            var rng = SeededGenerator(seed: 9_500_000 &+ UInt64(i))
+            let genStart = clock.now
+            let def = generate(tier, &rng)
+            let genElapsed = clock.now - genStart
+            genTotal += genElapsed
+            if genElapsed > genMax { genMax = genElapsed }
+            guard let board = def.shikakuBoard() else { continue }
+            size = board.size
+            let unique = solver.hasUniqueSolution(board)
+            if !unique { nonUnique += 1 }
+            let rateStart = clock.now
+            let measured = rater.hardestTechniqueRequired(board)
+                .flatMap { StandardContent.shikakuTier(size: board.size, technique: $0) }
+            rateTotal += clock.now - rateStart
+            if unique, measured == tier { accept += 1 }
+            else if unique { mismatch += 1 }
+        }
+        func ms(_ d: Duration) -> Double {
+            let c = d.components
+            return Double(c.seconds) * 1000 + Double(c.attoseconds) / 1e15
+        }
+        let yield = Double(accept) / Double(count)
+        let tries = yield > 0 ? 1.0 / yield : Double.infinity
+        let genAvgMs = ms(genTotal) / Double(count)
+        let genMaxMs = ms(genMax)
+        let rateAvgMs = ms(rateTotal) / Double(count)
+        let triesStr = yield > 0 ? String(format: "%6.1f", tries) : "   ∞"
+        print(String(format: "  %-10s  %2dx%-2d  %5d   %6d   %7d   %5.0f%%  %@   %6.1f / %-6.1f  %6.1f",
+                     (tier.rawValue as NSString).utf8String!, size, size,
+                     accept, nonUnique, mismatch, yield * 100, triesStr as NSString,
+                     genAvgMs, genMaxMs, rateAvgMs))
     }
     print("\nDone.")
 }
