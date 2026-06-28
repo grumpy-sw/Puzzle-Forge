@@ -85,53 +85,36 @@ public enum StandardContent {
 
     /// 하시 티어 → (보드 크기, 목표 섬 수). 크기 사다리 5·7·7·9·9(사용자 확정).
     ///
-    /// 캘리브레이션 결과(`sweep-hashi`): 이 생성기·측정기 조합에서 실제로 도달하는 추론 기법은
-    /// **degree(국소 전파)와 hypothesis(가정법) 둘뿐**이다 — connectivity(컷엣지)는 사실상
-    /// 결정 기법이 되지 못한다(분포 0). 또 12섬↑부터 유일해가 급격히 깨진다. 그래서 난이도 곡선의
-    /// 1차 축을 **보드 크기 + 섬 밀도**로, 최상위에서만 **가정법**을 얹는다(NYT/Almanac 하시도 크기로 스케일).
-    ///  - veryEasy 5×5: 작고 성김 (degree)
-    ///  - easy 7×7·섬7 / medium 7×7·섬10: 같은 크기에서 밀도로 구분 (둘 다 degree)
-    ///  - hard 9×9·섬10: 더 큰 보드 (degree)
-    ///  - veryHard 9×9·섬11: 가정법 필요 (hypothesis)
-    /// 생성기는 난이도를 직접 못 맞추므로, 카탈로그가 `hashiTier`로 측정 후 목표 밴드까지 재생성한다.
+    /// 난이도 곡선은 **보드 크기 + 섬 밀도** 2축이다. 추론 기법 축은 의도적으로 쓰지 않는다 —
+    /// 캘리브레이션(`sweep-hashi`) 결과 이 생성기에서 connectivity(컷엣지)는 분포 0, hypothesis(가정법)는
+    /// 어느 밀도에서나 소수(~10–20%)라 깨끗한 밴드가 못 됐다. 기법으로 최상위를 가르면 veryHard 수율이
+    /// ~25%로 떨어져 재생성이 폭증한다. 대신 크기·밀도만으로 가르면 생성기가 목표 섬 수를 정확히 채우므로
+    /// (실측 평균 == 목표) 수율 ~95%↑로 빠르고 안정적이다. (NYT/Almanac 하시도 크기로 스케일한다.)
+    ///  - veryEasy 5×5·섬5: 작고 성김
+    ///  - easy 7×7·섬7 / medium 7×7·섬10: 같은 크기에서 밀도로 구분
+    ///  - hard 9×9·섬10 / veryHard 9×9·섬12: 같은 크기에서 밀도로 구분
+    /// 생성기는 난이도를 직접 못 맞추므로, 카탈로그가 `hashiTier`(크기+밀도)로 분류 후 목표 밴드까지 재생성한다.
     static func hashiSpec(_ tier: StageTier) -> (size: Int, islands: Int) {
         switch tier {
         case .veryEasy: (5, 5)
         case .easy:     (7, 7)
         case .medium:   (7, 10)
         case .hard:     (9, 10)
-        case .veryHard: (9, 12)   // 가정법 수율↑(11섬 ~8% → 12섬 ~17%); 유일해는 재생성이 거른다
+        case .veryHard: (9, 12)   // 12섬은 유일해 안전 구간(~95%); 그 위 13섬↑부터 non-unique 급증
         }
     }
 
-    /// 측정된 보드(크기 + 섬 수 + 필요한 최소 추론 기법)를 어느 티어로 분류할지. 사다리에 없으면 nil(→ 재생성).
-    /// 밴드를 겹치지 않게 잡아, 목표를 벗어난 생성물이 새어 nil이 되고 재생성된다 = 곡선 강제.
-    /// connectivity는 분포상 나오지 않지만(위 주석), 케이스는 명시적으로 처리한다(나오면 degree와
-    /// 같은 비-가정법 밴드로 본다).
-    public static func hashiTier(
-        size: Int, islands: Int, technique: HashiDifficultyRater.Technique
-    ) -> StageTier? {
+    /// 측정된 보드(크기 + 섬 수)를 어느 티어로 분류할지. 사다리에 없는 크기는 nil(→ 재생성).
+    /// 순수 기하 분류다 — 풀이(솔버)를 돌리지 않아 빠르다. 밴드를 겹치지 않게 잡아 모든 보드가
+    /// 정확히 한 티어로 결정론적으로 매핑되고, 목표를 벗어난 생성물은 다른 티어로 분류돼 재생성된다(곡선 강제).
+    /// 같은 크기 쌍(7×7 easy/medium, 9×9 hard/veryHard)은 섬 밀도로 가른다. 경계를 목표값 안쪽에 둬
+    /// 생성기의 약간의 섬 수 흔들림을 흡수한다(재생성 최소화).
+    public static func hashiTier(size: Int, islands: Int) -> StageTier? {
         switch size {
-        case 5:
-            // 5×5는 가정법 없이 풀려야 veryEasy. 가정법 필요하면 너무 어려움 → 재생성.
-            switch technique {
-            case .degree, .connectivity: return .veryEasy
-            case .hypothesis:            return nil
-            }
-        case 7:
-            // 7×7은 가정법 금지(너무 어려움). 섬 밀도로 easy/medium 구분.
-            switch technique {
-            case .degree, .connectivity: return islands <= 8 ? .easy : .medium
-            case .hypothesis:            return nil
-            }
-        case 9:
-            // 9×9는 비-가정법=hard, 가정법=veryHard.
-            switch technique {
-            case .degree, .connectivity: return .hard
-            case .hypothesis:            return .veryHard
-            }
-        default:
-            return nil
+        case 5: return .veryEasy
+        case 7: return islands <= 8 ? .easy : .medium
+        case 9: return islands <= 10 ? .hard : .veryHard
+        default: return nil
         }
     }
 
@@ -316,11 +299,10 @@ public enum StandardContent {
                 return shikakuTier(size: board.size, technique: technique)
             }
         case .hashi:
+            // 순수 기하 분류(크기+섬밀도). 풀이를 돌리지 않아 빠르다 — 유일해는 verify가 따로 강제한다.
             return { definition in
-                guard let board = definition.hashiBoard(),
-                      let technique = HashiDifficultyRater().hardestTechniqueRequired(board)
-                else { return nil }
-                return hashiTier(size: board.size, islands: board.islands.count, technique: technique)
+                guard let board = definition.hashiBoard() else { return nil }
+                return hashiTier(size: board.size, islands: board.islands.count)
             }
         case .nurikabe:
             // 측정기 없음 — 다섯 티어가 모두 다른 크기라 요청 티어(크기)가 곧 난이도다.

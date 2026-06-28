@@ -548,28 +548,36 @@ func solveHashiBridges(_ board: HashiBoard) -> [HashiBoard.Bridge]? {
 }
 
 func runRateHashi(count: Int) {
-    let rater = HashiDifficultyRater()
+    let rater = HashiDifficultyRater()   // QV 참고: 분류 경로엔 안 쓰고 기법 분포만 본다
     let solver = HashiSolver()
     let generate = StandardContent.generate(for: .hashi)
     print("PuzzleForge — rate-hashi, \(count) per requested tier\n")
     for tier in StageTier.allCases {
         var tally = [String: Int]()
         var nonUnique = 0, islandsSum = 0
+        var deg = 0, con = 0, hyp = 0, unrated = 0
         for i in 0..<count {
             var rng = SeededGenerator(seed: 9_000_000 &+ UInt64(i))
             let def = generate(tier, &rng)
             guard let board = def.hashiBoard() else { continue }
             islandsSum += board.islands.count
             if !solver.hasUniqueSolution(board) { nonUnique += 1 }
-            let measured = rater.hardestTechniqueRequired(board)
-                .flatMap { StandardContent.hashiTier(size: board.size, islands: board.islands.count, technique: $0) }
+            // 분류는 순수 기하(크기+섬밀도)
+            let measured = StandardContent.hashiTier(size: board.size, islands: board.islands.count)
             tally[measured?.rawValue ?? "none", default: 0] += 1
+            // 기법 분포는 참고용 QV 지표로만 집계
+            switch rater.hardestTechniqueRequired(board) {
+            case .degree: deg += 1
+            case .connectivity: con += 1
+            case .hypothesis: hyp += 1
+            case nil: unrated += 1
+            }
         }
         let summary = StageTier.allCases.map { "\($0.rawValue)=\(tally[$0.rawValue] ?? 0)" }
             .joined(separator: " ")
         let extra = "none=\(tally["none"] ?? 0)"
         let islandAvg = Double(islandsSum) / Double(count)
-        print("  requested \(tier.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0)) → \(summary) \(extra)  | non-unique \(nonUnique), avg islands \(String(format: "%.1f", islandAvg))")
+        print("  requested \(tier.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0)) → \(summary) \(extra)  | non-unique \(nonUnique), avg islands \(String(format: "%.1f", islandAvg)), tech[deg=\(deg) con=\(con) hyp=\(hyp) unrated=\(unrated)]")
     }
     print("\nDone.")
 }
@@ -579,15 +587,13 @@ func runVerifyHashiCatalog(path: String) {
           let catalog = try? JSONDecoder().decode(StageCatalogFile.self, from: data) else {
         print("못 읽음: \(path)"); return
     }
-    let rater = HashiDifficultyRater()
     let solver = HashiSolver()
     var mismatches = 0, nonUnique = 0, total = 0
     for chapter in catalog.chapters {
         for stage in chapter.stages {
             total += 1
             guard let board = stage.definition.hashiBoard() else { continue }
-            let measured = rater.hardestTechniqueRequired(board)
-                .flatMap { StandardContent.hashiTier(size: board.size, islands: board.islands.count, technique: $0) }
+            let measured = StandardContent.hashiTier(size: board.size, islands: board.islands.count)
             let rated = measured?.rawValue ?? "none(\(board.size)×\(board.size)/i\(board.islands.count))"
             let stamped = stage.definition.difficulty ?? "?"
             if !solver.hasUniqueSolution(board) { nonUnique += 1; print("  ✗ non-unique \(stage.definition.id ?? "")") }
