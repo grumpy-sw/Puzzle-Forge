@@ -15,7 +15,11 @@ let package = Package(
         .testTarget(name: "PuzzleKitTests", dependencies: ["PuzzleKit"]),
 
         // 퍼즐 생성기 로직.
-        .target(name: "PuzzleForgeCore", dependencies: ["PuzzleKit"]),
+        .target(
+            name: "PuzzleForgeCore",
+            dependencies: ["PuzzleKit"],
+            exclude: ["Hashi/README.md"]  // 문서 — 빌드 대상 아님
+        ),
         .testTarget(name: "PuzzleForgeCoreTests", dependencies: ["PuzzleForgeCore"]),
 
         // CLI 진입점.
