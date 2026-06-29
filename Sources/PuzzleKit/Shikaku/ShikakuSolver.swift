@@ -2,7 +2,14 @@
 /// 조합을 백트래킹으로 센다.
 ///
 /// 단서마다 "그 단서 하나만 포함하면서 넓이가 일치하는" 후보 직사각형을 미리
-/// 나열한 뒤, 단서 순서대로 후보를 배치한다. 모든 칸이 정확히 한 번 덮이면 해 1개.
+/// 나열한 뒤, **항상 첫 빈 칸을 골라 그 칸을 덮는 후보만** 시도한다(first-empty-cell).
+/// 빈틈이 생기는 분기를 즉시 차단하므로, 단서 순서대로 채우다 잎에서야 빈틈을
+/// 발견하던 방식보다 큰 보드(8×8)에서 백트래킹이 급감한다.
+///
+/// 정확성: 후보 직사각형은 단서를 정확히 1개만 포함하므로, 한 직사각형은 정확히
+/// 한 단서에 속한다. 모든 칸이 겹침 없이 덮이면(= 첫 빈 칸이 없으면) 칸 수와 넓이
+/// 합이 같다는 사실상 모든 단서가 한 번씩 배치된 상태 — 별도 "전 단서 배치" 검증이
+/// 필요 없다. 같은 단서를 두 번 쓰면 그 단서 칸이 이미 덮여 겹침 검사에 걸린다.
 public struct ShikakuSolver: PuzzleSolver {
     public init() {}
 
@@ -13,15 +20,24 @@ public struct ShikakuSolver: PuzzleSolver {
         // 후보가 하나도 없는 단서가 있으면 해가 없다
         if candidates.contains(where: \.isEmpty) { return 0 }
 
+        // 칸 → 그 칸을 덮는 모든 후보 직사각형 (first-empty-cell 탐색용 역인덱스)
+        var cellCandidates = [[[ShikakuBoard.Rect]]](
+            repeating: [[ShikakuBoard.Rect]](repeating: [], count: size), count: size
+        )
+        for rects in candidates {
+            for rect in rects {
+                for pos in rect.positions { cellCandidates[pos.row][pos.col].append(rect) }
+            }
+        }
+
         var covered = [[Bool]](repeating: [Bool](repeating: false, count: size), count: size)
         var found = 0
-        place(clueIndex: 0, candidates: candidates, covered: &covered, size: size, found: &found, limit: limit)
+        place(cellCandidates: cellCandidates, covered: &covered, size: size, found: &found, limit: limit)
         return found
     }
 
     private func place(
-        clueIndex: Int,
-        candidates: [[ShikakuBoard.Rect]],
+        cellCandidates: [[[ShikakuBoard.Rect]]],
         covered: inout [[Bool]],
         size: Int,
         found: inout Int,
@@ -29,19 +45,28 @@ public struct ShikakuSolver: PuzzleSolver {
     ) {
         guard found < limit else { return }
 
-        guard clueIndex < candidates.count else {
-            // 모든 단서 배치 완료 — 빈틈이 없으면 (겹침은 배치 때 막았으므로) 유효 해
-            if isFullyCovered(covered, size: size) { found += 1 }
+        guard let (r, c) = firstUncovered(covered, size: size) else {
+            // 빈 칸이 없다 = 빈틈·겹침 없이 전부 덮였다 → 유효 해
+            found += 1
             return
         }
 
-        for rect in candidates[clueIndex] {
+        // 첫 빈 칸을 덮는 후보만 시도한다 — 이 칸은 반드시 채워져야 하므로.
+        for rect in cellCandidates[r][c] {
             guard !overlapsCovered(rect, covered) else { continue }
             setCovered(rect, &covered, to: true)
-            place(clueIndex: clueIndex + 1, candidates: candidates, covered: &covered, size: size, found: &found, limit: limit)
+            place(cellCandidates: cellCandidates, covered: &covered, size: size, found: &found, limit: limit)
             setCovered(rect, &covered, to: false)
             if found >= limit { return }
         }
+    }
+
+    /// 좌상단 우선으로 아직 덮이지 않은 첫 칸. 없으면 nil(완전 분할).
+    private func firstUncovered(_ covered: [[Bool]], size: Int) -> (Int, Int)? {
+        for r in 0..<size {
+            for c in 0..<size where !covered[r][c] { return (r, c) }
+        }
+        return nil
     }
 
     /// 단서를 정확히 1개(자기 자신)만 포함하고 넓이가 일치하는 모든 직사각형.
@@ -85,12 +110,5 @@ public struct ShikakuSolver: PuzzleSolver {
         for position in rect.positions {
             covered[position.row][position.col] = value
         }
-    }
-
-    private func isFullyCovered(_ covered: [[Bool]], size: Int) -> Bool {
-        for row in 0..<size where covered[row].contains(false) {
-            return false
-        }
-        return true
     }
 }
