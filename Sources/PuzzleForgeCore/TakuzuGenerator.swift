@@ -12,8 +12,6 @@ import PuzzleKit
 ///    칸을 무작위로 제거한다. 단, 고정 칸 수가 `targetGivens`로 떨어지면 멈춘다.
 /// → ④ 양 끝이 모두 주어진 칸이라 추론·표시에 군더더기인 힌트는 제거한다.
 public struct TakuzuGenerator: PuzzleGenerator {
-    private let engine = TakuzuEngine()
-    private let solver = TakuzuSolver()
     private let rater = TakuzuDifficultyRater()
     public let size: Int
     /// 처음 뿌릴 =/× 힌트 후보 개수. 칸 제거가 진행되며 일부는 살아남아 화면에 뜬다.
@@ -58,13 +56,14 @@ public struct TakuzuGenerator: PuzzleGenerator {
             if givenCount <= targetGivens { break }
             given[r][c] = false
             let candidate = board(solution: solution, given: given, constraints: constraints)
-            // 유일해를 유지하고, 의도한 추론 깊이 안에서 풀려야만 제거를 확정한다.
-            let technique = rater.hardestTechniqueRequired(candidate)
-            if solver.hasUniqueSolution(candidate),
-               let technique, technique <= maxTechnique {
+            // 의도한 추론 깊이 안에서 풀리면 제거를 확정한다. 레이터의 기법은 모두 건전해서
+            // (모든 유효 완성이 일치할 때만 칸을 확정) 끝까지 풀린다는 것은 곧 유일해라는 뜻이다.
+            // 따라서 별도의 백트래킹 유일성 검사(hasUniqueSolution)는 중복이라 두지 않는다.
+            if let technique = rater.hardestTechniqueRequired(candidate),
+               technique <= maxTechnique {
                 givenCount -= 1
             } else {
-                given[r][c] = true  // 유일성이 깨지거나 천장을 넘으면 되돌린다
+                given[r][c] = true  // 못 풀거나(유일성 깨짐 포함) 천장을 넘으면 되돌린다
             }
         }
 
