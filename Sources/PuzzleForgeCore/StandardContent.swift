@@ -238,6 +238,36 @@ public enum StandardContent {
         }
     }
 
+    /// Hitori 티어 → (보드 크기, 초기 칠하기 밀도). 크기 사다리 4·5·6·7·8(사용자 확정).
+    ///
+    /// 난이도의 1차 축은 **보드 크기**다 — 다섯 티어가 모두 다른 크기라 크기만으로 티어가 정해진다.
+    /// `shadedFraction`은 초기 목표 밀도 노브 — 생성기의 포화 단계(자유 칠하기 가능 흰 칸 제거)가
+    /// 밀도를 더 끌어올릴 수 있어 실측 밀도의 하한에 가깝다. 유일해는 솔버 검증 + 재시도가 강제한다.
+    public static func hitoriSpec(_ tier: StageTier) -> (size: Int, shadedFraction: Double) {
+        switch tier {
+        case .veryEasy: (4, 0.24)
+        case .easy:     (5, 0.24)
+        case .medium:   (6, 0.24)
+        case .hard:     (7, 0.24)
+        case .veryHard: (8, 0.24)
+        }
+    }
+
+    /// 측정된 보드(크기)를 어느 티어로 분류할지 — 크기가 곧 티어다. 사다리에 없는 크기는
+    /// nil(→ 재생성) — 생성기의 5×5 샘플 폴백(유일해라 verify 통과)을 걸러내는 안전망.
+    /// (5×5는 easy 스펙과 같은 크기라 easy로 분류된다 — easy 요청에서 시도가 전패해 샘플이
+    ///  나오면 그대로 실릴 수 있으나, 샘플도 유일해 검증을 통과한 유효 보드라 품질 문제는 없다.)
+    public static func hitoriTier(size: Int) -> StageTier? {
+        switch size {
+        case 4: .veryEasy
+        case 5: .easy
+        case 6: .medium
+        case 7: .hard
+        case 8: .veryHard
+        default: nil
+        }
+    }
+
     public static func generate(for kind: PuzzleKind) -> CatalogBuilder.Generate {
         switch kind {
         case .takuzu:
@@ -292,8 +322,12 @@ public enum StandardContent {
                 return PuzzleDefinition.make(from: board)
             }
         case .hitori:
-            // 생성기 미구현 — Hitori는 현재 튜토리얼(손제작)만 제공한다.
-            return { _, _ in fatalError("Hitori 생성기는 아직 없습니다") }
+            return { tier, rng in
+                let spec = hitoriSpec(tier)
+                let board = HitoriGenerator(size: spec.size, shadedFraction: spec.shadedFraction)
+                    .generate(difficulty: .medium, using: &rng)
+                return PuzzleDefinition.make(from: board)
+            }
         }
     }
 
@@ -314,8 +348,7 @@ public enum StandardContent {
         case .starBattle:
             return { $0.starBattleBoard().map { StarBattleSolver().hasUniqueSolution($0) } ?? false }
         case .hitori:
-            // 솔버 미구현 — 생성 파이프라인에 Hitori가 아직 없다.
-            return { _ in false }
+            return { $0.hitoriBoard().map { HitoriSolver().hasUniqueSolution($0) } ?? false }
         }
     }
 
@@ -371,8 +404,11 @@ public enum StandardContent {
                 return starBattleTier(size: board.size, stars: board.stars)
             }
         case .hitori:
-            // 측정기 없음(생성기도 아직 없음).
-            return nil
+            // 순수 기하 분류(크기가 곧 티어) — 시도 소진 시의 5×5 샘플 폴백을 걸러내는 안전망.
+            return { definition in
+                guard let board = definition.hitoriBoard() else { return nil }
+                return hitoriTier(size: board.size)
+            }
         }
     }
 

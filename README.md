@@ -41,11 +41,9 @@ swift run puzzle-forge daily 2026-06-23 30 ./out/daily
 
 | 종류 | 생성기 | 비고 |
 |---|---|---|
-| takuzu, shikaku, hashi, nurikabe, slitherlink, easyasabc, starbattle | ✅ | |
-| hitori | ❌ 미구현 | 현재 튜토리얼(손제작)만 제공. `StandardContent.swift`의 `fatalError` 참조. |
+| takuzu, shikaku, hashi, nurikabe, slitherlink, easyasabc, starbattle, hitori | ✅ | 8종 전부 QV 완료 (유일해 100% 검증) |
 
-> ⚠️ `dailyRotation`이 `hitori`를 포함하는 시드에서는 데일리 생성이 중단됩니다.
-> Hitori 생성기 구현이 다음 우선 작업입니다.
+퍼즐별 QV 정책 문서: `Sources/PuzzleForgeCore/{Hashi,Nurikabe,Slitherlink,Hitori}/README.md`
 
 ## JSON 포맷
 

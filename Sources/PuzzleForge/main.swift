@@ -112,8 +112,89 @@ if arguments.count > 1, arguments[1] == "catalog" {
     // 진단용: stages-starbattle.json 의 전 스테이지 유일해 + 크기·별 수 일치 검사.
     let path = arguments.count > 2 ? arguments[2] : "Resources/Content/stages-starbattle.json"
     runVerifyStarBattleCatalog(path: path)
+} else if arguments.count > 1, arguments[1] == "rate-hitori" {
+    // 진단용: Hitori 생성기가 티어별로 내놓는 유일해 수율·칠하기 밀도·생성 시간을 본다.
+    let count = arguments.count > 2 ? (Int(arguments[2]) ?? 20) : 20
+    runRateHitori(count: count)
+} else if arguments.count > 1, arguments[1] == "sweep-hitori" {
+    // 진단용: 한 보드 크기에서 초기 칠하기 밀도를 바꿔가며 유일해 수율·시간을 본다.
+    let size = arguments.count > 2 ? (Int(arguments[2]) ?? 6) : 6
+    let count = arguments.count > 3 ? (Int(arguments[3]) ?? 20) : 20
+    runSweepHitori(size: size, count: count)
+} else if arguments.count > 1, arguments[1] == "verify-hitori-catalog" {
+    // 진단용: stages-hitori.json 의 전 스테이지 유일해 + 크기 일치 검사.
+    let path = arguments.count > 2 ? arguments[2] : "Resources/Content/stages-hitori.json"
+    runVerifyHitoriCatalog(path: path)
 } else {
     runSummary()
+}
+
+// MARK: - Hitori 진단
+
+func runRateHitori(count: Int) {
+    let solver = HitoriSolver()
+    let generate = StandardContent.generate(for: .hitori)
+    print("PuzzleForge — rate-hitori, \(count) per requested tier\n")
+    for tier in StageTier.allCases {
+        var unique = 0
+        let clock = ContinuousClock()
+        let elapsed = clock.measure {
+            for i in 0..<count {
+                var rng = SeededGenerator(seed: 27_000_000 &+ UInt64(i))
+                let def = generate(tier, &rng)
+                guard let board = def.hitoriBoard() else { continue }
+                if solver.solutionCount(board, limit: 2) == 1 { unique += 1 }
+            }
+        }
+        let spec = StandardContent.hitoriSpec(tier)
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        print(String(format: "  %@ %dx%d → unique %d/%d  (%.2fs, %.1fms/개)",
+                     tier.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0),
+                     spec.size, spec.size, unique, count, seconds,
+                     count > 0 ? seconds * 1000 / Double(count) : 0))
+    }
+    print("\nDone.")
+}
+
+func runSweepHitori(size: Int, count: Int) {
+    let solver = HitoriSolver()
+    print("PuzzleForge — sweep-hitori \(size)×\(size), \(count) per fraction\n")
+    for fraction in [0.16, 0.20, 0.24, 0.28, 0.32] {
+        let gen = HitoriGenerator(size: size, shadedFraction: fraction)
+        var unique = 0
+        let clock = ContinuousClock()
+        let elapsed = clock.measure {
+            for i in 0..<count {
+                var rng = SeededGenerator(seed: 29_000_000 &+ UInt64(i))
+                let board = gen.generate(difficulty: .medium, using: &rng)
+                if board.size == size, solver.solutionCount(board, limit: 2) == 1 { unique += 1 }
+            }
+        }
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        print(String(format: "  fraction %.2f → unique %2d/%d  (%.2fs, %.0fms/개)",
+                     fraction, unique, count, seconds, seconds * 1000 / Double(count)))
+    }
+    print("\nDone.")
+}
+
+func runVerifyHitoriCatalog(path: String) {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+          let catalog = try? JSONDecoder().decode(StageCatalogFile.self, from: data) else {
+        print("못 읽음: \(path)"); return
+    }
+    let solver = HitoriSolver()
+    var nonUnique = 0, sizeMismatch = 0, total = 0
+    for chapter in catalog.chapters {
+        for stage in chapter.stages {
+            total += 1
+            guard let board = stage.definition.hitoriBoard() else { continue }
+            let expected = StandardContent.hitoriSpec(StageTier(rawValue: stage.definition.difficulty ?? "")!).size
+            if board.size != expected { sizeMismatch += 1; print("  ✗ size \(board.size) != \(expected) \(stage.definition.id ?? "")") }
+            if !solver.hasUniqueSolution(board) { nonUnique += 1; print("  ✗ non-unique \(stage.definition.id ?? "")") }
+        }
+    }
+    print("\nverify-hitori-catalog: \(total) stages, \(nonUnique) non-unique, \(sizeMismatch) size mismatch")
+    print("Done.")
 }
 
 // MARK: - Easy as ABC 진단
