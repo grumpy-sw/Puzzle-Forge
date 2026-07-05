@@ -22,11 +22,12 @@ public struct DailyBuilder {
     private func verified(kind: PuzzleKind, seed: UInt64) -> PuzzleDefinition {
         let generate = StandardContent.generate(for: kind)
         let verify = StandardContent.verify(for: kind)
+        let rate = StandardContent.rate(for: kind)  // 측정기가 있으면 티어(기하 포함)도 검증 — 폴백 보드 안전망
         var attempt = seed
         for _ in 0..<maxRetries {
             var rng = SeededGenerator(seed: attempt)
             let definition = generate(.medium, &rng)
-            if verify(definition) { return definition }
+            if verify(definition), rate == nil || rate!(definition) == .medium { return definition }
             attempt &+= 1_000_003
         }
         var rng = SeededGenerator(seed: attempt)

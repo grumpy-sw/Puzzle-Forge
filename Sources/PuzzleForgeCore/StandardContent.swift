@@ -118,21 +118,37 @@ public enum StandardContent {
         }
     }
 
-    /// 누리카베 티어 → (보드 크기, 바다 비율, 최대 섬 크기). 크기 사다리 7·8·9·10·12(사용자 확정).
+    /// 누리카베 티어 → (보드 크기, 바다 비율, 최대 섬 크기). 크기 사다리 6·7·8·9·10.
     ///
     /// 난이도의 1차 축은 **보드 크기**다 — 다섯 티어가 모두 다른 크기라 크기만으로 티어가 정해진다.
-    /// 보조 노브: 큰 보드일수록 섬을 크게(섬 수↓ = 단서↓ = 추론 사슬↑) 허용해 체감 난이도를 높인다.
-    /// 측정기(`rate`)를 따로 두지 않으므로 카탈로그는 요청 티어를 그대로 스탬프하고 유일해만 강제한다.
+    /// 보조 노브 `maxIslandSize`(3→4→5): 큰 보드일수록 섬을 크게 허용해 단서 밀도를 낮추고
+    /// 추론 사슬을 늘린다(체감 난이도↑).
+    ///
+    /// ✅ 캘리브레이션 확정(`sweep-nurikabe`, 크기 6~10 × 바다 0.56~0.68 × 섬 3~5):
+    /// 바다 비율 0.68은 전 크기·섬 크기에서 유일해 수율 100%·생성 ≤14ms/개의 **안정 고원**이다.
+    /// 0.64 이하는 수율이 붕괴하고(8×8 65%, 9×9 25%), 0.60 이하 큰 보드는 유효 시도가 0이 되어
+    /// 생성기가 5×5 샘플 폴백을 돌려준다 — `nurikabeTier`(크기 분류)가 이런 보드를 걸러낸다.
     public static func nurikabeSpec(_ tier: StageTier) -> (size: Int, seaFraction: Double, maxIslandSize: Int) {
-        // 신뢰성·속도 우선(v1): 바다 비율을 높이고 섬을 작게 제한해 단서가 촘촘해지면
-        // 유일해가 흔해지고 솔버가 빨라져 오프라인 생성이 빠르고 안정적이다. 작은 섬 위주라
-        // 다소 쉬운 편이지만 valid·unique는 보장된다. (난이도 곡선의 1차 축은 보드 크기.)
         switch tier {
-        case .veryEasy: (6,  0.60, 3)
-        case .easy:     (7,  0.62, 3)
-        case .medium:   (8,  0.64, 3)
-        case .hard:     (9,  0.66, 3)
-        case .veryHard: (10, 0.66, 3)
+        case .veryEasy: (6,  0.68, 3)
+        case .easy:     (7,  0.68, 3)
+        case .medium:   (8,  0.68, 4)
+        case .hard:     (9,  0.68, 4)
+        case .veryHard: (10, 0.68, 5)
+        }
+    }
+
+    /// 측정된 보드(크기)를 어느 티어로 분류할지 — 다섯 티어가 모두 다른 크기라 크기가 곧 티어다.
+    /// 순수 기하 분류(풀이 없음). 사다리에 없는 크기는 nil(→ 재생성) — 생성기가 시도를 소진하고
+    /// 5×5 샘플 폴백을 돌려주는 경우를 카탈로그에서 걸러내는 안전망이기도 하다.
+    public static func nurikabeTier(size: Int) -> StageTier? {
+        switch size {
+        case 6: .veryEasy
+        case 7: .easy
+        case 8: .medium
+        case 9: .hard
+        case 10: .veryHard
+        default: nil
         }
     }
 
@@ -193,6 +209,19 @@ public enum StandardContent {
         case .medium:   (8, 2)
         case .hard:     (9, 2)
         case .veryHard: (10, 2)
+        }
+    }
+
+    /// 측정된 보드(크기+별 수)를 어느 티어로 분류할지 — 다섯 조합이 모두 달라 기하가 곧 티어다.
+    /// 사다리에 없는 조합은 nil(→ 재생성) — 생성기의 5×5 샘플 폴백을 걸러내는 안전망.
+    public static func starBattleTier(size: Int, stars: Int) -> StageTier? {
+        switch (size, stars) {
+        case (5, 1): .veryEasy
+        case (6, 1): .easy
+        case (8, 2): .medium
+        case (9, 2): .hard
+        case (10, 2): .veryHard
+        default: nil
         }
     }
 
@@ -305,9 +334,12 @@ public enum StandardContent {
                 return hashiTier(size: board.size, islands: board.islands.count)
             }
         case .nurikabe:
-            // 측정기 없음 — 다섯 티어가 모두 다른 크기라 요청 티어(크기)가 곧 난이도다.
-            // 카탈로그는 요청 티어를 그대로 스탬프하고 유일해만 강제한다.
-            return nil
+            // 순수 기하 분류(크기가 곧 티어). 생성기가 시도를 소진하면 5×5 샘플 폴백을 돌려주는데
+            // 샘플도 유일해라 verify만으로는 못 거른다 — 크기 분류가 그 구멍을 막는다.
+            return { definition in
+                guard let board = definition.nurikabeBoard() else { return nil }
+                return nurikabeTier(size: board.size)
+            }
         case .slitherlink:
             // 측정기 없음 — 누리카베와 동일 정책(크기가 곧 티어, 유일해만 강제).
             return nil
@@ -315,8 +347,12 @@ public enum StandardContent {
             // 측정기 없음 — 크기·글자 수가 곧 티어다. 카탈로그는 요청 티어를 스탬프하고 유일해만 강제한다.
             return nil
         case .starBattle:
-            // 측정기 없음 — 크기·별 수가 곧 티어다. 카탈로그는 요청 티어를 스탬프하고 유일해만 강제한다.
-            return nil
+            // 순수 기하 분류(크기+별 수가 곧 티어). 누리카베와 같은 이유 — 시도 소진 시의
+            // 5×5 샘플 폴백(유일해라 verify 통과)을 걸러내는 안전망.
+            return { definition in
+                guard let board = definition.starBattleBoard() else { return nil }
+                return starBattleTier(size: board.size, stars: board.stars)
+            }
         case .hitori:
             // 측정기 없음(생성기도 아직 없음).
             return nil

@@ -6,6 +6,22 @@ struct StarBattleGeneratorTests {
     let solver = StarBattleSolver()
 
     @Test
+    func tierClassifierIsInverseOfSpec() {
+        for tier in StageTier.allCases {
+            let spec = StandardContent.starBattleSpec(tier)
+            #expect(StandardContent.starBattleTier(size: spec.size, stars: spec.stars) == tier)
+        }
+    }
+
+    @Test
+    func tierClassifierRejectsSampleFallback() {
+        // 생성기가 시도를 소진하면 5×5 1★ 샘플을 돌려주는데, veryEasy 스펙과 같은 기하라서
+        // veryEasy로 분류된다 — 다른 티어 요청 시 불일치로 재생성이 걸러낸다.
+        let sample = StarBattlePuzzles.sample
+        #expect(StandardContent.starBattleTier(size: sample.size, stars: sample.stars) != .veryHard)
+    }
+
+    @Test
     func generatedOneStarPuzzleHasUniqueSolution() {
         let generator = StarBattleGenerator(size: 6, stars: 1)
         for seed in UInt64(1)...10 {

@@ -74,6 +74,11 @@ if arguments.count > 1, arguments[1] == "catalog" {
     // 진단용: 누리카베 생성기가 티어별로 내놓는 유일해 수율·섬 통계를 본다.
     let count = arguments.count > 2 ? (Int(arguments[2]) ?? 30) : 30
     runRateNurikabe(count: count)
+} else if arguments.count > 1, arguments[1] == "sweep-nurikabe" {
+    // 진단용: 한 보드 크기에서 (바다 비율 × 최대 섬 크기)를 바꿔가며 유일해 수율·시간을 본다.
+    let size = arguments.count > 2 ? (Int(arguments[2]) ?? 8) : 8
+    let count = arguments.count > 3 ? (Int(arguments[3]) ?? 20) : 20
+    runSweepNurikabe(size: size, count: count)
 } else if arguments.count > 1, arguments[1] == "verify-nurikabe-catalog" {
     // 진단용: stages-nurikabe.json 의 전 스테이지 유일해 + 크기 일치 검사.
     let path = arguments.count > 2 ? arguments[2] : "Resources/Content/stages-nurikabe.json"
@@ -245,6 +250,35 @@ func runRateNurikabe(count: Int) {
                      size, size, unique, count, solvable, avgClues, maxClue, seconds))
     }
     print("\nDone.")
+}
+
+/// 한 보드 크기에서 (바다 비율 × 최대 섬 크기) 격자를 훑어 생성기의 유일해 수율·단서 통계·
+/// 시간을 출력한다. `nurikabeSpec` 노브를 정할 때 쓴다 (sweep-hashi와 같은 캘리브레이션 도구).
+func runSweepNurikabe(size: Int, count: Int) {
+    let solver = NurikabeSolver()
+    print("PuzzleForge — sweep-nurikabe \(size)×\(size), \(count) per combo\n")
+    for maxIsland in [3, 4, 5] {
+        for seaFraction in [0.56, 0.60, 0.64, 0.68] {
+            let gen = NurikabeGenerator(size: size, seaFraction: seaFraction, maxIslandSize: maxIsland)
+            var unique = 0, totalClues = 0, maxClue = 0
+            let clock = ContinuousClock()
+            let elapsed = clock.measure {
+                for i in 0..<count {
+                    var rng = SeededGenerator(seed: 23_000_000 &+ UInt64(i))
+                    let board = gen.generate(difficulty: .medium, using: &rng)
+                    totalClues += board.clues.count
+                    maxClue = max(maxClue, board.clues.map(\.count).max() ?? 0)
+                    if solver.solutionCount(board, limit: 2) == 1 { unique += 1 }
+                }
+            }
+            let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+            print(String(format: "  maxIsland %d sea %.2f → unique %2d/%d, avg clues %.1f, max clue %d  (%.2fs, %.0fms/개)",
+                         maxIsland, seaFraction, unique, count,
+                         Double(totalClues) / Double(count), maxClue, seconds, seconds * 1000 / Double(count)))
+        }
+        print("")
+    }
+    print("Done.")
 }
 
 func runVerifyNurikabeCatalog(path: String) {
