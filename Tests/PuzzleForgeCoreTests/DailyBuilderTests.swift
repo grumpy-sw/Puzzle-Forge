@@ -40,4 +40,45 @@ struct DailyBuilderTests {
         let b = builder.build(day: "2026-06-16")
         #expect(a.definition(for: .takuzu) != b.definition(for: .takuzu))
     }
+
+    // MARK: - 노브 (종 수 / 구성 / 난이도)
+
+    /// 기본 난이도 풀은 [hard, veryHard] — 실린 모든 퍼즐의 난이도가 둘 중 하나다.
+    @Test
+    func defaultDifficultyIsHardOrVeryHard() {
+        let file = builder.build(day: "2026-06-15")
+        for def in file.puzzles {
+            #expect(def.difficulty == "hard" || def.difficulty == "veryHard", "예상 밖 난이도 \(def.difficulty ?? "nil")")
+        }
+    }
+
+    /// 종류를 직접 지정하면 그 종류만 순서대로 싣는다.
+    @Test
+    func explicitKindsAreUsedInOrder() {
+        let file = builder.build(day: "2026-06-15", kinds: [.shikaku, .hitori])
+        #expect(file.kinds == [.shikaku, .hitori])
+    }
+
+    /// kindCount 를 바꾸면 회전 선택 개수가 바뀐다.
+    @Test
+    func kindCountControlsRotationSize() {
+        let file = builder.build(day: "2026-06-15", kindCount: 2)
+        #expect(file.kinds.count == 2)
+        #expect(Set(file.kinds) == Set(PuzzleKind.dailyRotation(daySeed: 20_260_615, limit: 2)))
+    }
+
+    /// 티어 풀이 하나면 그 티어로 고정된다.
+    @Test
+    func singleTierPoolFixesDifficulty() {
+        let file = builder.build(day: "2026-06-15", kinds: [.shikaku], tiers: [.veryHard])
+        #expect(file.definition(for: .shikaku)?.difficulty == "veryHard")
+    }
+
+    /// 같은 입력이면 퍼즐마다의 랜덤 티어 선택까지 재현된다.
+    @Test
+    func perPuzzleTierIsReproducible() {
+        let a = builder.build(day: "2026-06-15", tiers: [.hard, .veryHard])
+        let b = builder.build(day: "2026-06-15", tiers: [.hard, .veryHard])
+        #expect(a == b)
+    }
 }

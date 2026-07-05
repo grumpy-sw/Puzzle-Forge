@@ -23,10 +23,20 @@ if arguments.count > 1, arguments[1] == "catalog" {
     runCatalog(outputDir: outputDir, onlyKind: onlyKind, chapterCount: chapters)
 } else if arguments.count > 1, arguments[1] == "daily" {
     // PuzzleForge daily <startDate yyyy-MM-dd> <days> <outputDir>
-    let startDate = arguments.count > 2 ? arguments[2] : isoToday()
-    let days = arguments.count > 3 ? (Int(arguments[3]) ?? 30) : 30
-    let outputDir = URL(fileURLWithPath: arguments.count > 4 ? arguments[4] : "Daily", isDirectory: true)
-    runDaily(startDate: startDate, days: days, outputDir: outputDir)
+    //                    [--count N] [--kinds a,b,c] [--tiers hard,veryHard]
+    // --kinds 를 주면 그 종류만(순서대로) 싣고 --count 는 무시한다. --tiers 풀에서 퍼즐마다 랜덤 티어.
+    let (positional, flags) = parseFlags(Array(arguments.dropFirst(2)))
+    let startDate = positional.count > 0 ? positional[0] : isoToday()
+    let days = positional.count > 1 ? (Int(positional[1]) ?? 30) : 30
+    let outputDir = URL(fileURLWithPath: positional.count > 2 ? positional[2] : "Daily", isDirectory: true)
+    let kindCount = flags["count"].flatMap { Int($0) } ?? 3
+    let kinds = flags["kinds"].map { $0.split(separator: ",").compactMap { PuzzleKind(rawValue: String($0).lowercased()) } }
+    let tiers = flags["tiers"].map { $0.split(separator: ",").compactMap { parseTier(String($0)) } } ?? [.hard, .veryHard]
+    runDaily(startDate: startDate, days: days, outputDir: outputDir, kindCount: kindCount, kinds: kinds, tiers: tiers)
+} else if arguments.count > 1, arguments[1] == "emit-one" {
+    // PuzzleForge emit-one <kind> <tier> [count] [outputDir] [seed]
+    // 특정 종류·티어의 유일해 검증된 문제를 count개 생성해 JSON 배열로 저장한다.
+    runEmitOne(args: Array(arguments.dropFirst(2)))
 } else if arguments.count > 1, arguments[1] == "rate-takuzu" {
     // 진단용: takuzu 6×6 생성기가 난이도별로 실제로 어떤 측정 난이도를 내놓는지 본다.
     let count = arguments.count > 2 ? (Int(arguments[2]) ?? 50) : 50
@@ -804,7 +814,10 @@ func runRateTakuzu(count: Int, size: Int, hints: Int) {
 
 // MARK: - 데일리 날짜별 생성
 
-func runDaily(startDate: String, days: Int, outputDir: URL) {
+func runDaily(
+    startDate: String, days: Int, outputDir: URL,
+    kindCount: Int = 3, kinds: [PuzzleKind]? = nil, tiers: [StageTier] = [.hard, .veryHard]
+) {
     guard let start = isoDate(startDate) else {
         print("잘못된 시작 날짜: \(startDate) (yyyy-MM-dd 형식이어야 함)")
         return
@@ -815,15 +828,102 @@ func runDaily(startDate: String, days: Int, outputDir: URL) {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(secondsFromGMT: 0)!
 
-    print("PuzzleForge — generating \(days) daily file(s) from \(startDate) at \(outputDir.path)\n")
+    let composition = kinds.map { "kinds=[\($0.map(\.rawValue).joined(separator: ","))]" } ?? "count=\(kindCount)"
+    let tierDesc = tiers.map(\.rawValue).joined(separator: ",")
+    print("PuzzleForge — generating \(days) daily file(s) from \(startDate) at \(outputDir.path)")
+    print("  \(composition), tiers=[\(tierDesc)]\n")
     for offset in 0..<days {
         guard let date = calendar.date(byAdding: .day, value: offset, to: start) else { continue }
         let day = isoString(date)
-        let file = builder.build(day: day)
+        let file = builder.build(day: day, kindCount: kindCount, kinds: kinds, tiers: tiers)
         write(file, to: outputDir.appending(path: "\(day).json"))
-        print("  \(day): \(file.puzzles.map { $0.kind.rawValue }.joined(separator: ", "))")
+        let detail = file.puzzles.map { "\($0.kind.rawValue)(\($0.difficulty ?? "?"))" }.joined(separator: ", ")
+        print("  \(day): \(detail)")
     }
     print("\nDone.")
+}
+
+// MARK: - 인자 파싱 헬퍼
+
+/// `--flag value` 쌍과 위치 인자를 분리한다. (`--flag=value` 도 허용)
+func parseFlags(_ args: [String]) -> (positional: [String], flags: [String: String]) {
+    var positional = [String]()
+    var flags = [String: String]()
+    var i = 0
+    while i < args.count {
+        let arg = args[i]
+        if arg.hasPrefix("--") {
+            let body = String(arg.dropFirst(2))
+            if let eq = body.firstIndex(of: "=") {
+                flags[String(body[..<eq])] = String(body[body.index(after: eq)...])
+                i += 1
+            } else if i + 1 < args.count {
+                flags[body] = args[i + 1]
+                i += 2
+            } else {
+                flags[body] = ""
+                i += 1
+            }
+        } else {
+            positional.append(arg)
+            i += 1
+        }
+    }
+    return (positional, flags)
+}
+
+/// StageTier를 대소문자 무시하고 파싱한다 (예: "veryhard" → .veryHard).
+func parseTier(_ s: String) -> StageTier? {
+    StageTier.allCases.first { $0.rawValue.lowercased() == s.lowercased() }
+}
+
+// MARK: - 개별 문제 생성 (emit-one)
+
+/// emit-one <kind> <tier> [count] [outputDir] [seed]
+/// 특정 종류·티어의 유일해(+티어) 검증된 문제를 count개 생성해 JSON 배열로 저장한다.
+func runEmitOne(args: [String]) {
+    let (positional, _) = parseFlags(args)
+    guard positional.count >= 2,
+          let kind = PuzzleKind(rawValue: positional[0].lowercased()),
+          let tier = parseTier(positional[1]) else {
+        let kinds = PuzzleKind.allCases.map(\.rawValue).joined(separator: "|")
+        let tiers = StageTier.allCases.map(\.rawValue).joined(separator: "|")
+        print("사용법: emit-one <kind> <tier> [count] [outputDir] [seed]")
+        print("  kind:  \(kinds)")
+        print("  tier:  \(tiers) (대소문자 무시)")
+        return
+    }
+    let count = positional.count > 2 ? (Int(positional[2]) ?? 1) : 1
+    let outputDir = URL(fileURLWithPath: positional.count > 3 ? positional[3] : "dist/singles", isDirectory: true)
+    let baseSeed = positional.count > 4 ? (UInt64(positional[4]) ?? 0) : StandardContent.baseSeed(for: kind) &+ 500_000
+
+    let generate = StandardContent.generate(for: kind)
+    let verify = StandardContent.verify(for: kind)
+    let rate = StandardContent.rate(for: kind)
+
+    print("PuzzleForge — emit-one \(kind.rawValue) \(tier.rawValue) ×\(count)")
+
+    var results = [PuzzleDefinition]()
+    var attempt = baseSeed
+    var produced = 0, fails = 0
+    while produced < count {
+        if fails > 200 * count { print("  ✗ 재시도 한계 초과 — \(produced)/\(count)개만 생성"); break }
+        var rng = SeededGenerator(seed: attempt)
+        attempt &+= 1_000_003
+        var def = generate(tier, &rng)
+        guard verify(def), rate == nil || rate!(def) == tier else { fails += 1; continue }
+        def.id = "single-\(kind.rawValue)-\(tier.rawValue)-\(produced + 1)"
+        def.difficulty = tier.rawValue
+        results.append(def)
+        produced += 1
+    }
+
+    guard !results.isEmpty else { print("Done."); return }
+    try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+    let file = outputDir.appending(path: "\(kind.rawValue)-\(tier.rawValue).json")
+    write(results, to: file)
+    print("  ✓ \(results.count)개 생성·검증 완료 → \(file.path)")
+    print("Done.")
 }
 
 func isoToday() -> String { isoString(Date()) }

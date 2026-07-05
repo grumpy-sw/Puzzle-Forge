@@ -26,6 +26,25 @@ swift test
 
 ## 사용법
 
+콘텐츠 빌드는 `scripts/`의 래퍼 스크립트를 쓴다 — release 빌드 + 생성 + 유일해 전수 검증을
+한 번에 돌리고 산출물을 `dist/`(gitignore됨)에 모은다. 앱 복사·R2 업로드는 하지 않고 명령을 안내한다.
+
+```bash
+# 스테이지 카탈로그 (앱 번들용) — 8종, 5챕터. dist/stages/ 에 생성 + 검증
+# 챕터 단위(1챕터 = 20문제 고정 프로필). N = 챕터 수.
+scripts/build-stages.sh
+scripts/build-stages.sh 3 hitori   # hitori만, 3챕터
+
+# 날짜별 데일리 (Cloudflare R2용) — dist/daily/ 에 생성 + 검증. 대화형(종 수·구성·난이도).
+scripts/build-daily.sh                                  # 프롬프트로 옵션 입력
+scripts/build-daily.sh 2026-08-01 30 --tiers veryHard   # 비대화형(플래그)
+
+# 개별 문제 (챕터 프로필과 무관) — dist/singles/<kind>-<tier>.json
+scripts/emit-one.sh shikaku veryhard 3
+```
+
+스크립트 상세는 [scripts/README.md](scripts/README.md) 참고. 아래 CLI를 직접 호출할 수도 있다.
+
 ```bash
 # 스테이지 카탈로그 + 데일리 풀 생성 (전체 종류, 5챕터)
 swift run puzzle-forge catalog ./out
@@ -34,7 +53,12 @@ swift run puzzle-forge catalog ./out
 swift run puzzle-forge catalog ./out shikaku 3
 
 # 날짜 범위 데일리 파일 생성 (Cloudflare 업로드용)
+# 기본: 하루 3종 랜덤 회전, 퍼즐마다 hard~veryHard 랜덤
 swift run puzzle-forge daily 2026-06-23 30 ./out/daily
+swift run puzzle-forge daily 2026-06-23 30 ./out/daily --kinds shikaku,hitori --tiers veryHard
+
+# 개별 문제 생성 (종류·티어 지정, 유일해 검증)
+swift run puzzle-forge emit-one shikaku veryHard 3 ./out/singles
 ```
 
 ## 생성기 구현 현황
