@@ -49,22 +49,24 @@ public struct EasyAsABCEngine: PuzzleEngine {
                 .forEach { conflicts.insert(GridPosition(row: $0, col: c)) }
         }
 
-        // 가장자리 단서와 첫 글자가 어긋남 — 첫 글자가 이미 놓였을 때만 확정 위반.
+        // 가장자리 단서와 첫 글자가 어긋남 — "첫 보이는 글자"가 더는 바뀔 수 없을 때만 확정 위반이다:
+        // (a) 그 글자가 가장자리 바로 옆 칸이거나, (b) 라인에 K개 글자가 모두 놓여 빈칸이 최종일 때.
+        // 앞쪽에 빈칸이 남아 있으면 나중에 단서 글자가 놓여 해소될 수 있으므로 위반이 아니다.
         for (index, clue) in board.left.enumerated() {
-            if let pos = firstVisible(row: index, in: board, reversed: false),
-               let clue, board.letter(at: pos) != clue { conflicts.insert(pos) }
+            if let clue, let pos = confirmedFirstVisible(row: index, in: board, reversed: false),
+               board.letter(at: pos) != clue { conflicts.insert(pos) }
         }
         for (index, clue) in board.right.enumerated() {
-            if let pos = firstVisible(row: index, in: board, reversed: true),
-               let clue, board.letter(at: pos) != clue { conflicts.insert(pos) }
+            if let clue, let pos = confirmedFirstVisible(row: index, in: board, reversed: true),
+               board.letter(at: pos) != clue { conflicts.insert(pos) }
         }
         for (index, clue) in board.top.enumerated() {
-            if let pos = firstVisible(col: index, in: board, reversed: false),
-               let clue, board.letter(at: pos) != clue { conflicts.insert(pos) }
+            if let clue, let pos = confirmedFirstVisible(col: index, in: board, reversed: false),
+               board.letter(at: pos) != clue { conflicts.insert(pos) }
         }
         for (index, clue) in board.bottom.enumerated() {
-            if let pos = firstVisible(col: index, in: board, reversed: true),
-               let clue, board.letter(at: pos) != clue { conflicts.insert(pos) }
+            if let clue, let pos = confirmedFirstVisible(col: index, in: board, reversed: true),
+               board.letter(at: pos) != clue { conflicts.insert(pos) }
         }
 
         return conflicts
@@ -113,6 +115,24 @@ public struct EasyAsABCEngine: PuzzleEngine {
                   board.letter(at: pos) == clue else { return false }
         }
         return true
+    }
+
+    /// "첫 보이는 글자"가 확정된 경우에만 그 칸을 돌려준다.
+    /// 확정 조건: 가장자리와 그 글자 사이에 빈칸이 없거나(바로 옆), 라인에 K개 글자가 모두 놓임.
+    private func confirmedFirstVisible(row: Int, in board: EasyAsABCBoard, reversed: Bool) -> GridPosition? {
+        guard let pos = firstVisible(row: row, in: board, reversed: reversed) else { return nil }
+        let edgeCol = reversed ? board.size - 1 : 0
+        if pos.col == edgeCol { return pos }
+        let letters = (0..<board.size).count { board.letter(at: GridPosition(row: row, col: $0)) != nil }
+        return letters == board.letters ? pos : nil
+    }
+
+    private func confirmedFirstVisible(col: Int, in board: EasyAsABCBoard, reversed: Bool) -> GridPosition? {
+        guard let pos = firstVisible(col: col, in: board, reversed: reversed) else { return nil }
+        let edgeRow = reversed ? board.size - 1 : 0
+        if pos.row == edgeRow { return pos }
+        let letters = (0..<board.size).count { board.letter(at: GridPosition(row: $0, col: col)) != nil }
+        return letters == board.letters ? pos : nil
     }
 
     /// 한 행에서 처음 보이는(빈칸 건너뛴 첫) 글자 칸. reversed면 오른쪽에서.
