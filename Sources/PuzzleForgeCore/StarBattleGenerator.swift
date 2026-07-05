@@ -19,12 +19,16 @@ public struct StarBattleGenerator: PuzzleGenerator {
     public let stars: Int
     private let maxAttempts: Int
     private let maxRefineSteps: Int
+    /// 행 패턴은 (size, stars)에만 의존하므로 한 번만 계산한다 — 정련 루프가 해 열거를
+    /// 스텝마다 부르므로 재계산을 피한다.
+    private let patterns: [Int]
 
     public init(size: Int = 5, stars: Int = 1, maxAttempts: Int = 400, maxRefineSteps: Int = 400) {
         self.size = size
         self.stars = stars
         self.maxAttempts = maxAttempts
         self.maxRefineSteps = maxRefineSteps
+        self.patterns = Self.rowPatterns(n: size, k: stars)
     }
 
     public func generate(difficulty: Difficulty, using rng: inout SeededGenerator) -> StarBattleBoard {
@@ -98,7 +102,6 @@ public struct StarBattleGenerator: PuzzleGenerator {
     /// 주어진 영역 분할에서 규칙을 만족하는 별 배치를 최대 `limit`개까지 열거한다(셀 좌표 집합).
     private func enumerateSolutions(_ regions: [[Int]], limit: Int) -> [[GridPosition]] {
         let n = size, k = stars
-        let patterns = rowPatterns(n: n, k: k)
         var colCount = [Int](repeating: 0, count: n)
         var regionCount = [Int](repeating: 0, count: n)
         var chosen = [Int](repeating: 0, count: n)
@@ -138,7 +141,6 @@ public struct StarBattleGenerator: PuzzleGenerator {
     /// 행·열당 K개를 안 붙게 놓은 무작위 배치. 실패하면 nil(재시도).
     private func randomPlacement(using rng: inout SeededGenerator) -> [GridPosition]? {
         let n = size, k = stars
-        let patterns = rowPatterns(n: n, k: k)
         guard !patterns.isEmpty else { return nil }
 
         var colCount = [Int](repeating: 0, count: n)
@@ -270,7 +272,7 @@ public struct StarBattleGenerator: PuzzleGenerator {
     }
 
     /// 길이 n에서 K개의 비트를 가로로 안 붙게 놓는 모든 비트마스크.
-    private func rowPatterns(n: Int, k: Int) -> [Int] {
+    private static func rowPatterns(n: Int, k: Int) -> [Int] {
         var result = [Int]()
         func recurse(_ col: Int, _ placed: Int, _ mask: Int) {
             if placed == k { result.append(mask); return }

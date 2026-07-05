@@ -184,8 +184,8 @@ public enum StandardContent {
     /// 2★(큰 격자). 측정기를 두지 않으므로 카탈로그는 요청 티어를 그대로 스탬프하고 유일해만 강제한다
     /// (누리카베·슬리더링크·Easy ABC와 같은 정책). 영역 분할이 유일해를 만들지 못하면 재생성이 거른다.
     ///
-    /// ⚠️ 1차안 — `rate-starbattle`/`sweep`로 생성기 분포(유일해 수율·생성 시간)를 측정해 확정한다.
-    /// (Hashi 교훈: 이론 사다리 ≠ 생성기 도달 분포.)
+    /// ✅ 캘리브레이션 확정(`rate-starbattle` 40/티어): 유일해 강제 정련 덕에 전 티어 수율 100%.
+    /// 생성 시간은 veryHard 10×10 2★도 ~0.4s/개(오프라인 빌드에 충분), 나머지 티어는 ≤5ms/개.
     public static func starBattleSpec(_ tier: StageTier) -> (size: Int, stars: Int) {
         switch tier {
         case .veryEasy: (5, 1)
