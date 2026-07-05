@@ -168,6 +168,19 @@ public enum StandardContent {
         }
     }
 
+    /// 측정된 보드(크기)를 어느 티어로 분류할지 — 다섯 티어가 모두 다른 크기라 크기가 곧 티어다.
+    /// 순수 기하 분류(풀이 없음). 사다리에 없는 크기는 nil(→ 재생성).
+    public static func slitherlinkTier(size: Int) -> StageTier? {
+        switch size {
+        case 5: .veryEasy
+        case 6: .easy
+        case 7: .medium
+        case 8: .hard
+        case 9: .veryHard
+        default: nil
+        }
+    }
+
     /// Easy as ABC 티어 → (보드 크기, 글자 수 K, 남길 단서 비율 하한). 크기 사다리 4·5·6·6·6.
     ///
     /// 난이도의 1차 축은 **보드 크기 + 글자 수**다(veryEasy~medium K3, hard~veryHard K4 — 사용자 확정).
@@ -341,8 +354,12 @@ public enum StandardContent {
                 return nurikabeTier(size: board.size)
             }
         case .slitherlink:
-            // 측정기 없음 — 누리카베와 동일 정책(크기가 곧 티어, 유일해만 강제).
-            return nil
+            // 순수 기하 분류(크기가 곧 티어) — 누리카베와 동일 정책. 폴백(빈 단서 보드)은
+            // 크기가 정상이고 유일해도 아니라서 verify가 걸러내지만, 스탬프 정직성을 위해 분류한다.
+            return { definition in
+                guard let board = definition.slitherlinkBoard() else { return nil }
+                return slitherlinkTier(size: board.size)
+            }
         case .easyAsABC:
             // 측정기 없음 — 크기·글자 수가 곧 티어다. 카탈로그는 요청 티어를 스탬프하고 유일해만 강제한다.
             return nil
