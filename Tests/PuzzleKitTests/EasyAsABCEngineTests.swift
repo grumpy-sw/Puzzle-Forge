@@ -100,4 +100,24 @@ struct EasyAsABCEngineTests {
         board[GridPosition(row: 0, col: 0)] = .letter(0)  // left 단서 A와 일치
         #expect(engine.conflictPositions(in: board).isEmpty)
     }
+
+    @Test
+    func pendingEmptiesBeforeClueAreNotConflicts() {
+        // 가장자리와 글자 사이에 빈칸이 남아 있으면 "첫 보이는 글자"가 아직 확정이 아니다.
+        // B를 (0,1)에만 두면 left 단서 A와 어긋나 보여도 (0,0)이 채워질 수 있으므로 위반 아님.
+        var board = EasyAsABCPuzzles.sample  // left[0]=A, right[0]=C, top[1]=B, bottom[1]=A
+        board[GridPosition(row: 0, col: 1)] = .letter(1)
+        #expect(engine.conflictPositions(in: board).isEmpty)
+    }
+
+    @Test
+    func fullLineLocksFirstVisibleClueViolation() {
+        // 행에 K개 글자가 모두 놓이면 빈칸이 최종이므로 "첫 보이는 글자"가 확정된다.
+        // 행 0을 A C B ·로 채우면 오른쪽 첫 글자 B ≠ right 단서 C → 확정 위반.
+        var board = EasyAsABCPuzzles.sample  // right[0] = 2 (C)
+        board[GridPosition(row: 0, col: 0)] = .letter(0)
+        board[GridPosition(row: 0, col: 1)] = .letter(2)
+        board[GridPosition(row: 0, col: 2)] = .letter(1)
+        #expect(engine.conflictPositions(in: board).contains(GridPosition(row: 0, col: 2)))
+    }
 }
